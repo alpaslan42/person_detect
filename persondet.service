@@ -1,0 +1,15 @@
+# systemd USER unit: ~/.config/systemd/user/persondet.service
+# Starts with the (auto-login) user session; no sudo needed.
+[Unit]
+Description=Low-power person detection (dashboard on :8080)
+
+[Service]
+WorkingDirectory=%h/persondet
+ExecStart=%h/persondet/venv/bin/python %h/persondet/person_detect.py --http 8080
+Restart=always
+RestartSec=5
+StandardOutput=append:%h/persondet/service.log
+StandardError=append:%h/persondet/service.log
+
+[Install]
+WantedBy=default.target

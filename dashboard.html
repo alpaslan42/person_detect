@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="tr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>İnsan Algılama</title>
+<style>
+  :root { --bg:#111418; --panel:#1b2027; --line:#2a313b; --text:#e6e9ee; --dim:#8b95a3; --ok:#3ccf7a; --alert:#ff5a4f; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+              font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { display:grid; grid-template-columns:minmax(0,3fr) minmax(260px,1.3fr); gap:12px; padding:12px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; min-height:0;
+            display:flex; flex-direction:column; overflow:hidden; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:8px;
+           padding:10px 14px; border-bottom:1px solid var(--line); font-size:15px; }
+  header .dim { color:var(--dim); font-size:13px; }
+  .live { flex:1; display:flex; align-items:center; justify-content:center; background:#000; min-height:0; }
+  .live img { width:100%; height:100%; object-fit:contain; image-rendering:auto; }
+  .badge { padding:4px 10px; border-radius:999px; font-weight:600; font-size:13px;
+           background:#263040; color:var(--dim); }
+  .badge.on { background:var(--alert); color:#fff; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.6; } }
+  .gallery { flex:1; overflow-y:auto; padding:10px; display:grid;
+             grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; align-content:start; }
+  .gallery figure { margin:0; cursor:pointer; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .gallery figure.new { border-color:var(--alert); }
+  .gallery img { display:block; width:100%; aspect-ratio:4/3; object-fit:cover; }
+  .gallery figcaption { font-size:12px; color:var(--dim); padding:4px 6px; }
+  .empty { color:var(--dim); padding:20px; text-align:center; grid-column:1/-1; }
+  #lightbox { position:fixed; inset:0; background:rgba(0,0,0,.9); display:none;
+              align-items:center; justify-content:center; flex-direction:column; gap:10px; cursor:pointer; }
+  #lightbox.show { display:flex; }
+  #lightbox img { max-width:94vw; max-height:86vh; }
+  #lightbox div { color:var(--dim); }
+  @media (max-width:800px) { body { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
+                             .live { aspect-ratio:4/3; } }
+</style>
+</head>
+<body>
+<section>
+  <header>
+    <span>Canlı görüntü</span>
+    <span id="state" class="badge">Kişi yok</span>
+    <span id="clock" class="dim"></span>
+  </header>
+  <div class="live"><img id="live" src="/stream" alt="canli"></div>
+</section>
+<section>
+  <header><span>Yakalanan fotoğraflar</span><span id="count" class="dim"></span></header>
+  <div id="gallery" class="gallery"><div class="empty">Henüz algılama yok</div></div>
+</section>
+<div id="lightbox"><img id="lbimg" alt=""><div id="lbcap"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+let known = "";
+function fmt(name) {             // kisi_YYYYMMDD_HHMMSS.jpg -> "DD.MM.YYYY HH:MM:SS"
+  const m = name.match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+  return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}:${m[6]}` : name;
+}
+async function refresh() {
+  try {
+    const r = await fetch("/api/status", {cache:"no-store"});
+    const s = await r.json();
+    const st = $("state");
+    st.textContent = s.present ? `İNSAN VAR (${s.count})` : "Kişi yok";
+    st.classList.toggle("on", s.present);
+    $("count").textContent = `${s.events.length} kayıt`;
+    const sig = s.events.join(",");
+    if (sig !== known) {
+      const fresh = known === "" ? new Set() : new Set(s.events.filter(e => !known.includes(e)));
+      known = sig;
+      const g = $("gallery");
+      g.innerHTML = s.events.length ? "" : '<div class="empty">Henüz algılama yok</div>';
+      for (const e of s.events) {
+        const f = document.createElement("figure");
+        if (fresh.has(e)) f.className = "new";
+        f.innerHTML = `<img loading="lazy" src="/events/${e}"><figcaption>${fmt(e)}</figcaption>`;
+        f.onclick = () => { $("lbimg").src = "/events/" + e; $("lbcap").textContent = fmt(e); $("lightbox").classList.add("show"); };
+        g.appendChild(f);
+      }
+    }
+  } catch (err) { $("state").textContent = "Bağlantı yok"; }
+}
+$("lightbox").onclick = () => $("lightbox").classList.remove("show");
+$("live").onerror = () => setTimeout(() => { $("live").src = "/stream?" + Date.now(); }, 2000);
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("tr-TR"); }, 1000);
+setInterval(refresh, 2000); refresh();
+</script>
+</body>
+</html>

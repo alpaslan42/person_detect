@@ -1,0 +1,16 @@
+# Secrets / local settings
+.env
+
+# Runtime output
+events/
+*.log
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Not published: PyTorch weights (ONNX is enough) and the Word report
+*.pt
+*.docx
+~$*

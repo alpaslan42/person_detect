@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Insan Algilama Paneli
+Comment=Kamera paneli tam ekran
+Exec=bash -c "~/persondet/kiosk.sh"
+X-GNOME-Autostart-enabled=true
