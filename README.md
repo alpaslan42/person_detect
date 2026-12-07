@@ -28,7 +28,7 @@ Boşta, sahnede hareket yokken YOLO karelerin yalnızca %4–6'sında çalışı
 ## Kurulum (Raspberry Pi OS, 64 bit)
 
 ```bash
-git clone https://github.com/<kullanici>/person_detect.git ~/persondet
+git clone https://github.com/alpaslan42/person_detect.git ~/persondet
 cd ~/persondet
 python3 -m venv venv
 venv/bin/pip install onnxruntime opencv-python-headless numpy
