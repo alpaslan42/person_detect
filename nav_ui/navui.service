@@ -1,0 +1,12 @@
+[Unit]
+Description=A->B mission UI (Pixhawk on /dev/serial0)
+After=network-online.target
+
+[Service]
+ExecStart=%h/mav/bin/python %h/persondet/nav_ui/server.py
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

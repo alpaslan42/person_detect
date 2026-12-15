@@ -92,6 +92,45 @@ Kişi ilk göründüğünde kutu çizilmiş fotoğraf gönderilir (en az 60 s ar
 | `kiosk.sh`, `persondet-kiosk.desktop` | Paneli Pi ekranında tam ekran açma |
 | `bench_infer.py` | Kamerasız hız testi |
 | `cam_test.sh`, `net_check.sh`, `disp_check.sh` | Tanılama betikleri |
+| `nav_ui/server.py`, `nav_ui/static/index.html` | Pixhawk A → B görev arayüzü (:8090) |
+| `nav_ui/navui.service` | Arayüz için systemd kullanıcı servisi |
+| `pi_setup/enable_uart.sh`, `pi_setup/add_hotspot.sh` | Pi UART ve arazi hotspot kurulumu |
+
+## Pixhawk A → B görev arayüzü (`nav_ui/`)
+
+Pi'ye seri port (TELEM2) ile bağlı bir Pixhawk'a (ArduCopter) tarayıcıdan A → B görevi yükleyen web
+arayüzü. A aracın GPS konumudur; B haritaya tıklanarak veya `enlem, boylam` yapıştırılarak seçilir.
+Görev: kalkış → hız → B → iniş (veya RTL). Yüklenen görev Pixhawk'tan geri okunarak doğrulanır.
+**Arayüz motor çalıştırmaz ve uçuş modunu değiştirmez**; arm ve AUTO pilotun kumandasındadır.
+
+```
+Pixhawk 2.4.8 TELEM2 ── TX→pin10, RX→pin8, GND→pin6 ── Raspberry Pi 4   (5V hattını bağlamayın)
+Pixhawk: SERIAL2_PROTOCOL=2, SERIAL2_BAUD=921
+```
+
+```bash
+# 1) Pi'de UART'ı aç (bir kez), sonra yeniden başlat
+sudo pi_setup/enable_uart.sh && sudo reboot
+
+# 2) MAVLink kütüphanesi
+python3 -m venv ~/mav && ~/mav/bin/pip install pymavlink pyserial
+
+# 3) Servis (:8090)
+cp nav_ui/navui.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now navui
+```
+
+Tarayıcıda `http://<pi-ip>:8090` veya `http://<hostname>.local:8090`. Harita karoları internetten gelir.
+
+Arazide telefon hotspot'u kullanılır: Pi ve laptop aynı hotspot'a bağlanır.
+`sudo pi_setup/add_hotspot.sh "<SSID>"` hotspot'u Pi'ye en yüksek öncelikli ağ olarak ekler.
+
+Ön kontroller (hepsi geçmeden yükleme yapılmaz): Pixhawk bağlı, disarm, GPS 3D fix, ≥ 8 uydu,
+mesafe ≤ `NAV_MAX_DIST_KM` (varsayılan 5 km), yükseklik 5–120 m, hız 1–15 m/s.
+Ortam değişkenleri: `NAV_DEV` (`/dev/serial0`), `NAV_BAUD` (921600), `NAV_PORT` (8090), `NAV_MAX_DIST_KM`.
+
+Not: servis seri portu sürekli kullanır; başka bir MAVLink programı çalıştırmadan önce
+`systemctl --user stop navui`.
 
 ## Lisans
 

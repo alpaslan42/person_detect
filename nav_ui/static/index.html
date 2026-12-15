@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A → B Görev</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#6b7280; --line:#e3e6eb;
+          --ok:#1a7f4b; --bad:#c0392b; --warn:#b7791f; --acc:#2457c5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg);
+         display:grid; grid-template-columns:1fr 380px; height:100vh; }
+  #map { height:100vh; }
+  aside { overflow-y:auto; padding:12px; border-left:1px solid var(--line); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:10px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 8px; }
+  .grid { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; }
+  .grid div:nth-child(odd) { color:var(--mute); }
+  .num { font-variant-numeric:tabular-nums; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-weight:600; font-size:12px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .pill.ok { background:#e5f4ec; } .pill.bad { background:#fbe9e7; } .pill.warn { background:#fdf3e1; }
+  label { display:block; font-size:12px; color:var(--mute); margin:8px 0 2px; }
+  input, select { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  button { font:inherit; padding:8px 12px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); font-weight:600; width:100%; margin-top:10px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  ul.checks { list-style:none; margin:0; padding:0; }
+  ul.checks li { padding:2px 0; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { text-align:left; padding:3px 4px; border-bottom:1px solid var(--line); }
+  #log { font:12px ui-monospace, Consolas, monospace; max-height:160px; overflow-y:auto; white-space:pre-wrap; }
+  #plan { margin-top:8px; }
+  dialog { border:1px solid var(--line); border-radius:10px; padding:18px; max-width:420px; }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  .hint { font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+  <div class="card">
+    <h2>Araç</h2>
+    <div class="grid num">
+      <div>Bağlantı</div><div id="t-conn">—</div>
+      <div>Mod</div><div id="t-mode">—</div>
+      <div>Motor</div><div id="t-arm">—</div>
+      <div>GPS</div><div id="t-gps">—</div>
+      <div>Konum (A)</div><div id="t-pos">—</div>
+      <div>İrtifa (rel.)</div><div id="t-alt">—</div>
+      <div>Yer hızı</div><div id="t-gs">—</div>
+      <div>Batarya</div><div id="t-bat">—</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>B noktası</h2>
+    <label for="b">Koordinat (enlem, boylam) — haritaya tıklayın veya yapıştırın</label>
+    <input id="b" placeholder="39.920770, 32.854110" autocomplete="off">
+    <div class="row">
+      <div><label for="alt">Yükseklik (m)</label><input id="alt" type="number" value="20" min="5" max="120" step="1"></div>
+      <div><label for="spd">Hız (m/s)</label><input id="spd" type="number" value="5" min="1" max="15" step="0.5"></div>
+      <div><label for="end">B'de</label>
+        <select id="end"><option value="land">İniş</option><option value="rtl">A'ya dön (RTL)</option></select></div>
+    </div>
+    <div id="plan" class="grid num"></div>
+    <button id="up" class="primary" disabled>Görevi Pixhawk'a yükle</button>
+    <div id="upmsg" class="hint" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Ön kontroller</h2>
+    <ul class="checks" id="checks"></ul>
+  </div>
+
+  <div class="card">
+    <h2>Pixhawk'taki görev <button id="rb" style="float:right;padding:2px 8px;font-size:12px">Oku</button></h2>
+    <div id="mission" class="hint">Henüz okunmadı.</div>
+  </div>
+
+  <div class="card">
+    <h2>Uçuş (bu aşamada pilot)</h2>
+    <ol class="hint" style="margin:0;padding-left:18px">
+      <li>Görev yüklendi ve doğrulandı (yeşil) olmalı.</li>
+      <li>Kumandadan LOITER'da arm edin, havalanıp AUTO'ya alın — ya da yerde AUTO'da arm edip gazı kaldırın.</li>
+      <li>Sorun olursa mod anahtarı: LOITER (dur) / RTL (A'ya dön).</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Olaylar</h2>
+    <div id="log"></div>
+  </div>
+</aside>
+
+<dialog id="dlg">
+  <h3 style="margin-top:0">Görevi yükle?</h3>
+  <div id="dlg-body" class="grid num"></div>
+  <p class="hint">Pixhawk'taki mevcut görev silinip bununla değiştirilecek. Motorlar çalıştırılmaz.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="dlg-no">Vazgeç</button>
+    <button id="dlg-yes" class="primary" style="width:auto;margin:0">Yükle</button>
+  </div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const map = L.map('map', { zoomControl:true }).setView([39.0, 35.0], 6);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom:19, attribution:'Esri World Imagery' }).addTo(map);
+const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' });
+L.control.layers({ 'Uydu':sat, 'Harita':osm }).addTo(map);
+
+const dot = (c, r=7) => ({ radius:r, color:'#fff', weight:2, fillColor:c, fillOpacity:1 });
+const mA = L.circleMarker([0,0], dot('#2457c5', 8)).bindTooltip('A (araç)');
+const mH = L.circleMarker([0,0], dot('#6b7280', 5)).bindTooltip('Home');
+const mB = L.marker([0,0], { draggable:true }).bindTooltip('B');
+const line = L.polyline([], { color:'#f5b700', weight:3, dashArray:'6 6' });
+const misLine = L.polyline([], { color:'#1a7f4b', weight:3 });
+let S = null, B = null, centered = false;
+
+function R(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI/180, R = 6371008.8, p1 = lat1*rad, p2 = lat2*rad, dl = (lon2-lon1)*rad;
+  const a = Math.sin((p2-p1)/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  const d = 2*R*Math.asin(Math.sqrt(a));
+  const b = (Math.atan2(Math.sin(dl)*Math.cos(p2), Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl))/rad + 360) % 360;
+  return [d, b];
+}
+const fmtD = d => d >= 1000 ? (d/1000).toFixed(2)+' km' : d.toFixed(0)+' m';
+const fmtT = s => { s = Math.round(s); return Math.floor(s/60)+' dk '+(s%60)+' sn'; };
+
+function parseB(txt) {
+  const m = txt.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  return (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) ? [lat, lon] : null;
+}
+function setB(lat, lon, fromInput) {
+  B = [lat, lon];
+  mB.setLatLng(B).addTo(map);
+  if (!fromInput) $('b').value = lat.toFixed(6) + ', ' + lon.toFixed(6);
+  render();
+}
+map.on('click', e => setB(e.latlng.lat, e.latlng.lng));
+mB.on('drag', e => setB(e.latlng.lat, e.latlng.lng));
+$('b').addEventListener('input', () => {
+  const p = parseB($('b').value);
+  if (p) { setB(p[0], p[1], true); map.panTo(p); } else { B = null; mB.remove(); render(); }
+});
+['alt','spd','end'].forEach(id => $(id).addEventListener('input', render));
+
+function planInfo() {
+  if (!S || S.st.lat == null || !B) return null;
+  const [d, b] = R(S.st.lat, S.st.lon, B[0], B[1]);
+  const alt = +$('alt').value, spd = +$('spd').value, end = $('end').value;
+  const climb = alt / 2.5, descent = alt / 1.5;  // ~ArduCopter default climb / land speeds
+  const t = climb + d/spd + (end === 'rtl' ? d/spd : 0) + descent;
+  return { d, b, alt, spd, end, t };
+}
+
+function render() {
+  const p = planInfo();
+  const s = S && S.st;
+  if (s && s.lat != null) { mA.setLatLng([s.lat, s.lon]).addTo(map);
+    if (!centered) { map.setView([s.lat, s.lon], 17); centered = true; } }
+  if (s && s.home) mH.setLatLng(s.home).addTo(map);
+  line.setLatLngs(p ? [[s.lat, s.lon], B] : []).addTo(map);
+  let rows = '';
+  if (B && !p) rows = '<div>Plan</div><div class="warn">A konumu yok (GPS)</div>';
+  if (p) {
+    const over = S.max_km && p.d > S.max_km*1000;
+    rows = `<div>Mesafe</div><div class="${over?'bad':''}">${fmtD(p.d)}${over?' (sınır '+S.max_km+' km)':''}</div>
+            <div>Yön</div><div>${p.b.toFixed(0)}°</div>
+            <div>Tahmini süre</div><div>${fmtT(p.t)}</div>`;
+  }
+  $('plan').innerHTML = rows;
+  const lim = S && S.limits;
+  const valid = p && lim && p.alt >= lim.alt[0] && p.alt <= lim.alt[1] && p.spd >= lim.spd[0] && p.spd <= lim.spd[1]
+                && p.d <= S.max_km*1000 && p.d > 2;
+  const checksOk = S && S.checks.every(c => c[1]);
+  $('up').disabled = !(valid && checksOk);
+}
+
+function pill(ok, yes, no, cls) { return `<span class="pill ${ok ? 'ok' : (cls||'bad')}">${ok ? yes : no}</span>`; }
+
+function showMission(mi) {
+  if (!mi) return;
+  const head = mi.ok === true ? '<span class="pill ok">Doğrulandı</span>' : mi.ok === false ? '<span class="pill bad">Uyuşmazlık</span>' : '';
+  const cur = S && S.st.wp_seq;
+  const rows = mi.items.map(it => `<tr${it.seq===cur?' style="font-weight:700"':''}><td>${it.seq}</td><td>${it.name}</td>
+      <td class="num">${it.x||it.y ? it.lat.toFixed(6)+', '+it.lon.toFixed(6) : (it.name==='CHANGE_SPEED' ? it.p[1]+' m/s' : '')}</td>
+      <td class="num">${it.z ? it.z.toFixed(0)+' m' : ''}</td></tr>`).join('');
+  $('mission').innerHTML = `${head} <span class="hint">${mi.t||''}</span>
+    <table><tr><th>#</th><th>Komut</th><th>Konum</th><th>Yük.</th></tr>${rows}</table>`;
+  const pts = mi.items.filter(it => it.seq > 0 && (it.x || it.y)).map(it => [it.lat, it.lon]);
+  misLine.setLatLngs(pts).addTo(map);
+}
+
+async function poll() {
+  try {
+    S = await (await fetch('/api/state')).json();
+    const s = S.st;
+    $('t-conn').innerHTML = pill(s.connected, 'bağlı', 'yok');
+    $('t-mode').textContent = s.mode || '—';
+    $('t-arm').innerHTML = s.connected ? (s.armed ? '<span class="pill warn">ARMED</span>' : '<span class="pill ok">disarm</span>') : '—';
+    const fixName = ['GPS yok','fix yok','2D','3D','DGPS','RTK float','RTK fixed'][s.fix] || s.fix;
+    $('t-gps').innerHTML = `<span class="${s.fix>=3?'ok':'bad'}">${fixName}</span> · ${s.sats} uydu${s.hdop!=null?' · HDOP '+s.hdop.toFixed(1):''}`;
+    $('t-pos').textContent = s.lat != null ? s.lat.toFixed(6)+', '+s.lon.toFixed(6) : '—';
+    $('t-alt').textContent = s.rel_alt != null ? s.rel_alt.toFixed(1)+' m' : '—';
+    $('t-gs').textContent = s.gs != null ? s.gs.toFixed(1)+' m/s' : '—';
+    $('t-bat').textContent = s.volt != null ? s.volt.toFixed(2)+' V'+(s.batt!=null?' · %'+s.batt:'') : '—';
+    $('checks').innerHTML = S.checks.map(c => `<li class="${c[1]?'ok':'bad'}">${c[1]?'✓':'✗'} ${c[0]}</li>`).join('');
+    $('log').textContent = S.log.map(l => l[0]+'  '+l[1]).join('\n');
+    showMission(S.mission);
+    render();
+  } catch (e) { $('t-conn').innerHTML = '<span class="pill bad">arayüz sunucusu yok</span>'; }
+  setTimeout(poll, 700);
+}
+
+$('up').onclick = () => {
+  const p = planInfo(); if (!p) return;
+  $('dlg-body').innerHTML = `<div>A</div><div>${S.st.lat.toFixed(6)}, ${S.st.lon.toFixed(6)}</div>
+    <div>B</div><div>${B[0].toFixed(6)}, ${B[1].toFixed(6)}</div>
+    <div>Mesafe / yön</div><div>${fmtD(p.d)} · ${p.b.toFixed(0)}°</div>
+    <div>Yükseklik / hız</div><div>${p.alt} m · ${p.spd} m/s</div>
+    <div>Bitiş</div><div>${p.end==='rtl'?"A'ya dön (RTL)":"B'de iniş"}</div>
+    <div>Tahmini süre</div><div>${fmtT(p.t)}</div>`;
+  $('dlg').showModal();
+};
+$('dlg-no').onclick = () => $('dlg').close();
+$('dlg-yes').onclick = async () => {
+  $('dlg').close();
+  const p = planInfo();
+  $('upmsg').textContent = 'Yükleniyor…'; $('up').disabled = true;
+  const r = await fetch('/api/upload', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ lat:B[0], lon:B[1], alt:p.alt, speed:p.spd, end:p.end, confirm:true }) });
+  const j = await r.json();
+  $('upmsg').innerHTML = r.ok ? '<span class="ok">Yüklendi ve geri okunarak doğrulandı.</span>' : `<span class="bad">${j.error}</span>`;
+  if (r.ok) showMission(j);
+};
+$('rb').onclick = async () => {
+  const r = await fetch('/api/readback', { method:'POST' });
+  const j = await r.json();
+  if (r.ok) showMission(j); else $('mission').innerHTML = `<span class="bad">${j.error}</span>`;
+};
+poll();
+</script>
+</body>
+</html>
